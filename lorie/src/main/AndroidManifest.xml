@@ -67,21 +67,21 @@
             android:exported="false"
             
             android:screenOrientation="sensor"
-            android:theme="@style/AppTheme"/>
+            android:theme="@style/LorieAppTheme"/>
 
         <activity
             android:name="com.termux.x11.controller.ExternalControllerBindingsActivity"
             android:exported="false"
             
             android:screenOrientation="sensor"
-            android:theme="@style/AppTheme"/>
+            android:theme="@style/LorieAppTheme"/>
 
         <activity
             android:name="com.termux.x11.controller.InputControllerActivity"
             android:exported="false"
             
             android:screenOrientation="sensor"
-            android:theme="@style/AppTheme"/>
+            android:theme="@style/LorieAppTheme"/>
 
                 <!-- ================= HUD SERVICE ================= -->
 

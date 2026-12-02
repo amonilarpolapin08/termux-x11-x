@@ -1,4 +1,4 @@
-name: Build to release 
+name: Build to release
 
 on:
   workflow_dispatch:
@@ -58,55 +58,27 @@ jobs:
     - name: Build
       run: ./gradlew assembleDebug
 
-    #- name: Build companion package
-     # run: ./build_termux_package
+    - name: List built APKs
+      run: find . -path "*/build/outputs/apk/*" -name "*.apk"
 
     # ------------------------------------------------------------
-    # Upload all artifacts
+    # Upload all built APKs
     # ------------------------------------------------------------
-    - name: Store app-arm64-v8a-debug
+    - name: Store all debug APKs
       uses: actions/upload-artifact@v5
       with:
-        name: termux-x11-arm64-v8a-debug
-        path: ./lorie-app/build/outputs/apk/debug/*-arm64-v8a-debug.apk
-
-    - name: Store app-armeabi-v7a-debug
-      uses: actions/upload-artifact@v5
-      with:
-        name: termux-x11-armeabi-v7a-debug
-        path: ./lorie-app/build/outputs/apk/debug/*-armeabi-v7a-debug.apk
-
-    - name: Store app-universal-debug
-      uses: actions/upload-artifact@v5
-      with:
-        name: termux-x11-universal-debug
-        path: ./lorie-app/build/outputs/apk/debug/*-universal-debug.apk
-
-    - name: Store app-x86_64-debug
-      uses: actions/upload-artifact@v5
-      with:
-        name: termux-x11-x86_64-debug
-        path: ./lorie-app/build/outputs/apk/debug/*-x86_64-debug.apk
-
-    - name: Store app-x86-debug
-      uses: actions/upload-artifact@v5
-      with:
-        name: termux-x11-x86-debug
-        path: ./lorie-app/build/outputs/apk/debug/*-x86-debug.apk
-
-    - name: Store companion packages
-      uses: actions/upload-artifact@v5
-      with:
-        name: termux-companion-packages
+        name: termux-x11-debug-apks
         path: |
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-all.deb
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-any.pkg.tar.xz
+          ./lorie-app/build/outputs/apk/**/*.apk
+          ./shell-loader/build/outputs/apk/**/*.apk
+        if-no-files-found: error
 
     - name: Store unstripped libraries with debug symbols
       uses: actions/upload-artifact@v5
       with:
         name: termux-x11-unstripped-libraries-for-ndk-stack
         path: ./lorie-app/build/intermediates/cxx/Debug/*
+        if-no-files-found: ignore
 
     # ------------------------------------------------------------
     # (Optional) Nightly release – keep if you want a separate "nightly" tag
@@ -125,9 +97,8 @@ jobs:
           This is a nightly release of the termux-x11 app.
           Based on ${{ github.sha }}
         files: |
-          ./lorie-app/build/outputs/apk/debug/*.apk
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-all.deb
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-any.pkg.tar.xz
+          ./lorie-app/build/outputs/apk/**/*.apk
+          ./shell-loader/build/outputs/apk/**/*.apk
 
     # ------------------------------------------------------------
     # MAIN RELEASE: always creates/updates a release with a tag
@@ -150,13 +121,12 @@ jobs:
         tag_name: ${{ steps.get_tag.outputs.tag }}
         name: Release ${{ steps.get_tag.outputs.tag }}
         draft: false
-        prerelease: false          # set to true if you prefer pre‑release
+        prerelease: false          # set to true if you prefer pre-release
         generate_release_notes: true
         overwrite: true            # updates the same date tag on multiple pushes per day
         fail_on_unmatched_files: false
         files: |
-          ./lorie-app/build/outputs/apk/debug/*.apk
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-all.deb
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-any.pkg.tar.xz
+          ./lorie-app/build/outputs/apk/**/*.apk
+          ./shell-loader/build/outputs/apk/**/*.apk
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

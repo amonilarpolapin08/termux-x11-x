@@ -36,7 +36,12 @@ public class LorieApp extends Application {
     public static final int NOTIFICATION_ID = 7892;
 
     public final Prefs builtInPrefs = new Prefs();
-    public final Prefs secondaryPrefs = new Prefs();
+   public final Prefs secondaryPrefs = new Prefs();
+
+
+private static LorieApp sInstance;
+public static LorieApp getInstance() { return sInstance; }
+ 
     public NotificationManager notificationManager;
     public final Map<String, IBinder> pendingConnections = new HashMap<>();
 
@@ -51,7 +56,7 @@ public class LorieApp extends Application {
     @SuppressLint("ObsoleteSdkInt")
     public void onCreate() {
         super.onCreate();
-
+sInstance = this;        
         // A platform-supplied Context can identify as the host app's package in sharedUid builds.
         Context prefsCtx = this;
         if (!BuildConfig.APPLICATION_ID.equals(getPackageName())) {

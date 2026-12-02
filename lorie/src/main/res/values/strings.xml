@@ -444,17 +444,17 @@ E.g. <b>META</b> for <i>META key</i>, \n
 <string name="lorie_pref_enable_hud_summary">Show system monitor overlay on X11</string>
 
 
-<string name="lorie_pref_main">Main</string>
-<string name="lorie_pref_output">Output</string>
-<string name="lorie_pref_pointer">Pointer</string>
-<string name="lorie_pref_kbd">Keyboard</string>
-<string name="lorie_pref_other">Other</string>
-<string name="lorie_pref_version">Version</string>
-<string name="lorie_pref_summary_requiresExactOrCustom">Requires exact or custom display resolution mode</string>
-<string name="lorie_pref_summary_requiresIntercepting">Requires key intercepting</string>
-<string name="lorie_pref_summary_requiresTrackpadAndNative">Requires trackpad mode and native resolution</string>
-<string name="lorie_pref_screenIdleTimeoutSystem">System default (%s)</string>
-<string name="lorie_pref_summary_screenIdleTimeoutConflict">Warning: exceeds system sleep timeout (%s)</string>
+<string name="lorie_pref_2main">Main</string>
+<string name="lorie_pref_2output">Output</string>
+<string name="lorie_pref_2pointer">Pointer</string>
+<string name="lorie_pref_2kbd">Keyboard</string>
+<string name="lorie_pref_2other">Other</string>
+<string name="lorie_pref_2version">Version</string>
+<string name="lorie_pref_2summary_requiresExactOrCustom">Requires exact or custom display resolution mode</string>
+<string name="lorie_pref_2summary_requiresIntercepting">Requires key intercepting</string>
+<string name="lorie_pref_2summary_requiresTrackpadAndNative">Requires trackpad mode and native resolution</string>
+<string name="lorie_pref_2screenIdleTimeoutSystem">System default (%s)</string>
+<string name="lorie_pref_2summary_screenIdleTimeoutConflict">Warning: exceeds system sleep timeout (%s)</string>
 <string name="lorie_notification_content_text">Tap to open X11 display</string>
 <string name="displays_dialog_empty">No external displays connected</string>
 <string name="displays_dialog_title">Select display</string>

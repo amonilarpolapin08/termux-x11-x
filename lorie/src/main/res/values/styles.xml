@@ -4,6 +4,13 @@
     <item name="android:textColor">#FFFFFF</item>
     <item name="android:textColorHint">#FFFFFF</item>
 </style>
+    <style name="ContentDialog" parent="@android:style/Theme.Dialog">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@drawable/content_dialog_background</item>
+    </style>
+    
+
     <style name="LorieAppTheme" parent="@style/Theme.AppCompat.NoActionBar">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

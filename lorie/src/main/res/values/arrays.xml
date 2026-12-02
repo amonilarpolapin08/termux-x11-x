@@ -4,6 +4,11 @@
     <!-- ============ (keep whatever you already have here) ============ -->
 
     <!-- ===== screenIdleTimeout (pre-existing termux-x11) ===== -->
+    <string-array name="displayFilteringVariants">
+    <item>bilinear</item>
+    <item>nearest</item>
+</string-array>
+
     <string-array name="screenIdleTimeoutValues">
         <item>never</item>
         <item>system</item>

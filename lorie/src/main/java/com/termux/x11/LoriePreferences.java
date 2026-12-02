@@ -255,10 +255,19 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
         }
 
         @SuppressLint("DiscouragedApi")
-        int findId(String name) {
-            //noinspection DataFlowIssue
-            return getResources().getIdentifier("lorie_pref_" + name, "string", getContext().getPackageName());
-        }
+int findId(String name) {
+    Context ctx = requireContext();
+    String pkg = ctx.getPackageName();
+    int id = getResources().getIdentifier("lorie_pref_" + name, "string", pkg);
+    if (id == 0)
+        id = getResources().getIdentifier("pref_" + name, "string", pkg);
+    if (id == 0)
+        id = getResources().getIdentifier("lorie_pref_" + name, "string", "com.termux.x11");
+    if (id == 0)
+        id = getResources().getIdentifier("pref_" + name, "string", "com.termux.x11");
+    return id;
+}
+
 
         /** @noinspection DataFlowIssue*/
         @Override @SuppressLint("ApplySharedPref")

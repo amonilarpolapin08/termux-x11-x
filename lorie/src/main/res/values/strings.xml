@@ -9,7 +9,6 @@
     <string name="app_name">&TERMUX_X11_APP_NAME;</string>
     <string name="no_server_signal">X server stalled</string>
     <string name="displays_button_text">Displays</string>
-are open</string>
     <string name="extra_keys_config_desc">Here you can set value of extra-keys variable like in Termux app (read <a href="http://wiki.termux.com/wiki/Touch_Keyboard#Extra_Keys_Row">this</a>) and more \n
     <string name="plugin_info">&TERMUX_DISPLAY_APP_NAME; is a plugin app for the &TERMUX_APP_NAME;
         app.

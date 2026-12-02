@@ -476,8 +476,7 @@ public void sendWindowChangeExternal(int width, int height, int framerate, Strin
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
             if (activity != null) activity.windowChanged(holder.getSurface());
-           else X11ActivityBridge.windowChanged(holder.getSurface());
-          
+           
             width = getMeasuredWidth();
             height = getMeasuredHeight();
 
@@ -487,7 +486,7 @@ public void sendWindowChangeExternal(int width, int height, int framerate, Strin
 
              @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
             if (activity != null) activity.windowChanged(null);
-            else X11ActivityBridge.windowChanged(null);
+          
         
         }
 
@@ -497,14 +496,13 @@ public void sendWindowChangeExternal(int width, int height, int framerate, Strin
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
             if (activity != null) activity.cursorWindowChanged(holder.getSurface());
-            else X11ActivityBridge.cursorWindowChanged(holder.getSurface());
-      
+           
      
         }
 
         @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
             if (activity != null) activity.cursorWindowChanged(null);
-            else X11ActivityBridge.cursorWindowChanged(null);
+            
      
       
         }
@@ -564,10 +562,7 @@ public void sendWindowChangeExternal(int width, int height, int framerate, Strin
         if (activity != null) {
             activity.windowChanged(validPic);
             activity.cursorWindowChanged(validCur);
-        } else {
-            X11ActivityBridge.windowChanged(validPic);
-            X11ActivityBridge.cursorWindowChanged(validCur);
-        }
+        } 
         updateViewport();
     }
 

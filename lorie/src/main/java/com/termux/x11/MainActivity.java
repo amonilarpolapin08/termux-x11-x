@@ -823,7 +823,7 @@ controls = new Controls(this);
 
        void connectToService(IBinder ibinder) {
         service = ICmdEntryInterface.Stub.asInterface(ibinder);
-       // X11ActivityBridge.setService(service);
+      
         try {
             if (service != null && service.asBinder().isBinderAlive()) {
                 Log.v("MainActivity", "Extracting logcat fd.");

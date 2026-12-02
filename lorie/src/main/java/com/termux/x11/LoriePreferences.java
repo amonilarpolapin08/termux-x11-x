@@ -254,17 +254,13 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
                 action.accept(p);
         }
 
-        @SuppressLint("DiscouragedApi")
+     @SuppressLint("DiscouragedApi")
 int findId(String name) {
-    Context ctx = requireContext();
-    String pkg = ctx.getPackageName();
+    String pkg = requireContext().getPackageName();
     int id = getResources().getIdentifier("lorie_pref_" + name, "string", pkg);
-    if (id == 0)
+    if (id == 0) {
         id = getResources().getIdentifier("pref_" + name, "string", pkg);
-    if (id == 0)
-        id = getResources().getIdentifier("lorie_pref_" + name, "string", "com.termux.x11");
-    if (id == 0)
-        id = getResources().getIdentifier("pref_" + name, "string", "com.termux.x11");
+    }
     return id;
 }
 

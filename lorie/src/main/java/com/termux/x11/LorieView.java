@@ -1,5 +1,40 @@
 package com.termux.x11;
 
+////////
+import android.view.MotionEvent;
+import android.view.InputDevice;
+//import android.widget.Toast;
+import static android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+import static android.view.KeyEvent.KEYCODE_BACK;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import android.app.Activity;
+import android.content.ContextWrapper;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.view.InputDevice;
+import android.view.inputmethod.CompletionInfo;
+import android.view.inputmethod.CorrectionInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
+import android.view.inputmethod.HandwritingGesture;
+import android.view.inputmethod.InputContentInfo;
+import android.view.inputmethod.PreviewableHandwritingGesture;
+import android.view.inputmethod.TextAttribute;
+import android.view.inputmethod.TextBoundsInfoResult;
+import android.view.inputmethod.TextSnapshot;
+import com.termux.x11.controller.core.CursorLocker;
+import com.termux.x11.controller.winhandler.WinHandler;
+import com.termux.x11.controller.xserver.InputDeviceManager;
+import com.termux.x11.controller.xserver.Keyboard;
+import com.termux.x11.controller.xserver.Pointer;
+import com.termux.x11.controller.xserver.XKeycode;
+import com.termux.x11.input.TouchInputHandler;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+
+
+
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.ClipDescription;
@@ -61,6 +96,82 @@ import dalvik.annotation.optimization.FastNative;
 @Keep @SuppressLint("WrongConstant")
 @SuppressWarnings("deprecation")
 public class LorieView extends FrameLayout implements InputStub {
+
+
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Winlator-compat fields (needed by controller/**)
+    // ─────────────────────────────────────────────────────────────────────
+    public final Keyboard keyboard = Keyboard.createKeyboard(this);
+    public final Pointer pointer = new Pointer(this);
+    public final InputDeviceManager inputDeviceManager = new InputDeviceManager(this);
+    public final ScreenInfo screenInfo = new ScreenInfo(this);
+        public CursorLocker cursorLocker;
+    public WinHandler winHandler;
+
+    public void setWinHandler(WinHandler handler) { this.winHandler = handler; }
+    public WinHandler getWinHandler() { return winHandler; }
+
+    public boolean isFullscreen() { return true; }
+public int getScreenWidth()  { return p.x; }
+public int getScreenHeight() { return p.y; }
+
+/** Public bridge for external callers (EmbeddedX11Controller) that need to
+ *  fire a window-change with an explicit size rather than the current one. */
+public void sendWindowChangeExternal(int width, int height, int framerate, String name) {
+    sendWindowChange(mNativeContext, width, height, framerate, name);
+}
+    // ─────────────────────────────────────────────────────────────────────
+    // Winlator-compat injection API (called by controller/** and by
+    // InputControlsView via Controls.dispatchGamepad*)
+    // ─────────────────────────────────────────────────────────────────────
+    public void injectPointerMove(int x, int y)                    { pointer.moveTo(x, y); }
+    public void injectPointerMoveDelta(int dx, int dy)             { pointer.moveDelta(dx, dy); }
+    public void injectPointerButtonPress(Pointer.Button b)         { pointer.setButton(b, true); }
+    public void injectPointerButtonRelease(Pointer.Button b)       { pointer.setButton(b, false); }
+
+    public void injectKeyPress(XKeycode xKeycode)                  { injectKeyPress(xKeycode, 0); }
+    public void injectKeyPress(XKeycode xKeycode, int keysym)      { keyboard.setKeyPress(xKeycode.id, keysym); }
+    public void injectKeyRelease(XKeycode xKeycode)                { keyboard.setKeyRelease(xKeycode.id); }
+
+    public void injectText(String text) {
+        if (text == null || text.isEmpty()) return;
+        sendTextEvent(text.getBytes(UTF_8));
+    }
+
+    /** Mouse-wheel / gamepad-trigger scroll → X11 buttons 4/5/6/7. */
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent event) {
+        if ((event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) {
+            float v = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            float h = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
+            if (v != 0 || h != 0) {
+                if (v > 0) {
+                    injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_UP);
+                    injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_UP);
+                } else if (v < 0) {
+                    injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN);
+                    injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_DOWN);
+                }
+                if (h > 0) {
+                    injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_CLICK_RIGHT);
+                    injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_CLICK_RIGHT);
+                } else if (h < 0) {
+                    injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_CLICK_LEFT);
+                    injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_CLICK_LEFT);
+                }
+                return true;
+            }
+        }
+        return super.onGenericMotionEvent(event);
+    }
+
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Current upstream LorieView (below is verbatim upstream, with the
+    // additions above)
+ 
+
     private float rendererZoom = 100f;
     private static final Rect NO_INSETS = new Rect();
 
@@ -75,6 +186,15 @@ public class LorieView extends FrameLayout implements InputStub {
     private boolean hardwareKbdScancodesWorkaround = false;
     private final InputMethodManager mIMM = (InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
     private final MainActivity activity = MainActivity.findActivity(getContext());
+    
+        private Prefs getPrefsSafe() {
+        if (activity != null && activity.prefs != null) {
+            return activity.prefs;
+        }
+        LorieApp app = LorieApp.getInstance();
+        return app != null ? app.getPrefs(getContext()) : null;
+    }
+
     private Callback mCallback;
     private final Point p = new Point();
     private final Rect contentInsets = new Rect();
@@ -167,12 +287,12 @@ public class LorieView extends FrameLayout implements InputStub {
             LorieView.this.sendKeyEvent(0, k, false);
         }
 
-        void sendKeysWithoutCtrlAlt(Runnable keys) {
-            if (activity.mExtraKeys != null)
-                activity.mExtraKeys.withoutCtrlAlt(keys);
-            else
-                keys.run();
-        }
+       void sendKeysWithoutCtrlAlt(Runnable keys) {
+    if (activity != null && activity.mExtraKeys != null)
+        activity.mExtraKeys.withoutCtrlAlt(keys);
+    else
+        keys.run();
+}
 
         @Override public boolean deleteSurroundingText(int beforeLength, int afterLength) {
             if (requestedPos != -1 && requestedPos > currentPos && beforeLength > 0) {
@@ -231,8 +351,9 @@ public class LorieView extends FrameLayout implements InputStub {
 
             currentComposingText = reuse ? newText : null;
 
-            if (activity.useTermuxEKBarBehaviour && activity.mExtraKeys != null)
-                activity.mExtraKeys.unsetSpecialKeys();
+          
+                if (activity != null && activity.useTermuxEKBarBehaviour && activity.mExtraKeys != null)
+    activity.mExtraKeys.unsetSpecialKeys();
             commitedText = true;
             return true;
         }
@@ -354,7 +475,9 @@ public class LorieView extends FrameLayout implements InputStub {
         @Override public void surfaceCreated(@NonNull SurfaceHolder holder) {}
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
-            activity.windowChanged(holder.getSurface());
+            if (activity != null) activity.windowChanged(holder.getSurface());
+           else X11ActivityBridge.windowChanged(holder.getSurface());
+          
             width = getMeasuredWidth();
             height = getMeasuredHeight();
 
@@ -362,19 +485,28 @@ public class LorieView extends FrameLayout implements InputStub {
             updateViewport();
         }
 
-        @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-            activity.windowChanged(null);
+             @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+            if (activity != null) activity.windowChanged(null);
+            else X11ActivityBridge.windowChanged(null);
+        
         }
+
     };
     private final SurfaceHolder.Callback mCursorSurfaceCallback = new SurfaceHolder.Callback() {
         @Override public void surfaceCreated(@NonNull SurfaceHolder holder) {}
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
-            activity.cursorWindowChanged(holder.getSurface());
+            if (activity != null) activity.cursorWindowChanged(holder.getSurface());
+            else X11ActivityBridge.cursorWindowChanged(holder.getSurface());
+      
+     
         }
 
         @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-            activity.cursorWindowChanged(null);
+            if (activity != null) activity.cursorWindowChanged(null);
+            else X11ActivityBridge.cursorWindowChanged(null);
+     
+      
         }
     };
 
@@ -388,6 +520,7 @@ public class LorieView extends FrameLayout implements InputStub {
         addView(pictureView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         addView(cursorView, new LayoutParams(32, 32));
         clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cursorLocker == null) cursorLocker = new CursorLocker(this);  
         mNativeContext = nativeInit();
 
         setFocusable(true);
@@ -423,13 +556,21 @@ public class LorieView extends FrameLayout implements InputStub {
     }
 
     /** Hands the surface over to the X server that has missed it. */
-    void sendSurface() {
+        void sendSurface() {
         Surface surface = pictureView.getHolder().getSurface();
         Surface cursorSurface = cursorView.getHolder().getSurface();
-        activity.windowChanged(surface != null && surface.isValid() ? surface : null);
-        activity.cursorWindowChanged(cursorSurface != null && cursorSurface.isValid() ? cursorSurface : null);
+        Surface validPic = (surface != null && surface.isValid()) ? surface : null;
+        Surface validCur = (cursorSurface != null && cursorSurface.isValid()) ? cursorSurface : null;
+        if (activity != null) {
+            activity.windowChanged(validPic);
+            activity.cursorWindowChanged(validCur);
+        } else {
+            X11ActivityBridge.windowChanged(validPic);
+            X11ActivityBridge.cursorWindowChanged(validCur);
+        }
         updateViewport();
     }
+
 
     private void placeCursor() {
         if (mNativeContext == 0 || inputSourceWidth <= 0.f || inputSourceHeight <= 0.f || !getCursorState(mNativeContext, cursorState))
@@ -473,7 +614,11 @@ public class LorieView extends FrameLayout implements InputStub {
     }
 
     void getDimensionsFromSettings(int width, int height) {
-        Prefs prefs = activity.prefs;
+        Prefs prefs = getPrefsSafe();
+        if (prefs == null) {
+            setCvtDimensions(width, height);
+            return;
+            }
         int w = width;
         int h = height;
         switch(prefs.displayResolutionMode.get()) {
@@ -516,6 +661,10 @@ public class LorieView extends FrameLayout implements InputStub {
         int rounded = Math.max(granularity, width - width % granularity);
         // 1366 is not a multiple of it, and libxcvt makes an exception for exactly this size.
         p.set(rounded == 1360 && height == 768 ? 1366 : rounded, height);
+        // screen info
+                screenInfo.screenWidth = p.x;
+        screenInfo.screenHeight = p.y;
+        
     }
 
     private Matrix getInputTransform() {
@@ -532,13 +681,13 @@ public class LorieView extends FrameLayout implements InputStub {
             mCallback.inputTransformChanged(p.x, p.y, getInputTransform());
     }
 
-    private void sendWindowChange() {
+    public void sendWindowChange() {
         String name;
         int framerate = (int) (getDisplay() != null ? getDisplay().getRefreshRate() : 30);
 
         if (getDisplay() == null || getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY)
             name = "builtin";
-        else if (SamsungDexUtils.checkDeXEnabled(activity))
+        else if (activity != null && SamsungDexUtils.checkDeXEnabled(activity))
             name = "dex";
         else
             name = "external";
@@ -548,8 +697,8 @@ public class LorieView extends FrameLayout implements InputStub {
 
     @Keep
     @SuppressWarnings("unused")
-    private void setRendererViewport(int viewportLeft, int viewportTop, int viewportWidth, int viewportHeight,
-                                            float sourceLeft, float sourceTop, float sourceWidth, float sourceHeight) {
+    protected void setRendererViewport(int viewportLeft, int viewportTop, int viewportWidth, int viewportHeight,
+                                       float sourceLeft, float sourceTop, float sourceWidth, float sourceHeight) {
         MainActivity.handler.post(() -> {
             inputViewport.set(viewportLeft, viewportTop, viewportLeft + viewportWidth, viewportTop + viewportHeight);
             inputSourceLeft = sourceLeft;
@@ -559,6 +708,7 @@ public class LorieView extends FrameLayout implements InputStub {
             updateInputTransform();
         });
     }
+
 
     /** Keeps the X screen size while the window is floating, the picture is scaled instead. */
     public void freezeDimensions(boolean freeze) {
@@ -598,7 +748,7 @@ public class LorieView extends FrameLayout implements InputStub {
     }
 
     private void updateViewport() {
-        Prefs prefs = activity.prefs;
+        Prefs prefs = getPrefsSafe();
 
         int surfaceW = getMeasuredWidth(), surfaceH = getMeasuredHeight();
         // Views the insets reserve room for are hidden while the dimensions are frozen.
@@ -619,7 +769,7 @@ public class LorieView extends FrameLayout implements InputStub {
         int drawH = availableH;
 
         // A floating window is given the aspect ratio of the picture, stretching it there is pointless.
-        if (dimensionsFrozen || !prefs.displayStretch.get()) {
+        if (dimensionsFrozen || prefs == null || !prefs.displayStretch.get()) {
             if (drawW > drawH * p.x / p.y)
                 drawW = drawH * p.x / p.y;
             else
@@ -641,6 +791,13 @@ public class LorieView extends FrameLayout implements InputStub {
             inputSourceHeight = p.y;
         }
         setViewport(mNativeContext, viewport.left, viewport.top, viewport.width(), viewport.height(), p.x, p.y, hiddenBottom);
+        
+                screenInfo.imageWidth = viewport.width();
+        screenInfo.imageHeight = viewport.height();
+        if (viewport.width() > 0 && viewport.height() > 0) {
+            screenInfo.scale.set((float) p.x / viewport.width(), (float) p.y / viewport.height());
+        }
+        
 
         updateInputTransform();
         if (!dimensionsFrozen)
@@ -673,23 +830,21 @@ public class LorieView extends FrameLayout implements InputStub {
         }
     };
 
-    @Override
-    public boolean dispatchKeyEventPreIme(KeyEvent event) {
-        if (imeBuggyKeys.contains(event.getKeyCode())) {
-            // IME does not handle/send events for some keys correctly correctly.
-            // So we should send key release manually in the case if IME will not send it...
-            // I.e. in the case of CTRL+Backspace IME does not send Backspace release event.
-            int action = event.getAction();
-            if (action == KeyEvent.ACTION_UP)
-                keyReleaseHandler.sendEmptyMessageDelayed(event.getKeyCode(), 50);
-        }
-
-        if (hardwareKbdScancodesWorkaround)
-            return false;
-
-        return activity.handleKey(event);
+ @Override
+public boolean dispatchKeyEventPreIme(KeyEvent event) {
+    if (imeBuggyKeys.contains(event.getKeyCode())) {
+        int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP)
+            keyReleaseHandler.sendEmptyMessageDelayed(event.getKeyCode(), 50);
     }
 
+    if (hardwareKbdScancodesWorkaround)
+        return false;
+
+    if (activity != null)                                       // ← add guard
+        return activity.handleKey(event);
+    return false;         
+}
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (imeBuggyKeys.contains(event.getKeyCode())) {
@@ -705,14 +860,15 @@ public class LorieView extends FrameLayout implements InputStub {
     ClipboardManager.OnPrimaryClipChangedListener clipboardListener = this::handleClipboardChange;
 
     public void reloadPreferences(Prefs p) {
-        String filtering = p.displayFilteringMode.get();
-        setFiltering(mNativeContext, "nearest".equals(filtering) ? GLES20.GL_NEAREST : GLES20.GL_LINEAR);
-        setFollowCursorPan(mNativeContext, p.zoomFollowsCursor.get());
-        hardwareKbdScancodesWorkaround = p.hardwareKbdScancodesWorkaround.get();
-        clipboardSyncEnabled = p.clipboardEnable.get();
-        setClipboardSyncEnabled(mNativeContext, clipboardSyncEnabled, clipboardSyncEnabled);
+    String filtering = p.displayFilteringMode.get();
+    setFiltering(mNativeContext, "nearest".equals(filtering) ? GLES20.GL_NEAREST : GLES20.GL_LINEAR);
+    setFollowCursorPan(mNativeContext, p.zoomFollowsCursor.get());
+    hardwareKbdScancodesWorkaround = p.hardwareKbdScancodesWorkaround.get();
+    clipboardSyncEnabled = p.clipboardEnable.get();
+    setClipboardSyncEnabled(mNativeContext, clipboardSyncEnabled, clipboardSyncEnabled);
+    if (activity != null && activity.mInputHandler != null)     // ← add guard
         activity.mInputHandler.refreshInputDevices();
-    }
+}
 
     // It is used in native code
     void setClipboardText(String text) {
@@ -757,33 +913,36 @@ public class LorieView extends FrameLayout implements InputStub {
         }
     }
 
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
+  @Override
+public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    requestFocus();
 
-        requestFocus();
+    if (clipboardSyncEnabled && hasFocus) {
+        clipboard.addPrimaryClipChangedListener(clipboardListener);
+        checkForClipboardChange();
+    } else
+        clipboard.removePrimaryClipChangedListener(clipboardListener);
 
-        if (clipboardSyncEnabled && hasFocus) {
-            clipboard.addPrimaryClipChangedListener(clipboardListener);
-            checkForClipboardChange();
-        } else
-            clipboard.removePrimaryClipChangedListener(clipboardListener);
-
+    if (activity != null && activity.mInputHandler != null)     // ← add guard
         activity.mInputHandler.refreshInputDevices();
-    }
+}
 
-    @Override
-    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
-        if (activity.prefs.enforceCharBasedInput.get())
-            outAttrs.inputType = InputType.TYPE_NULL;
-        else
-            outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_NORMAL;
-        outAttrs.actionLabel = "↵";
-        // Note that IME_ACTION_NONE cannot be used as that makes it impossible to input newlines using the on-screen
-        // keyboard on Android TV (see https://github.com/termux/termux-app/issues/221).
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
-        return mConnection;
-    }
+   @Override
+public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+    Prefs p = getPrefsSafe();                                   // ← use the safe getter
+    if (p != null && p.enforceCharBasedInput.get())
+        outAttrs.inputType = InputType.TYPE_NULL;
+    else
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | InputType.TYPE_TEXT_VARIATION_NORMAL;
+    outAttrs.actionLabel = "↵";
+    outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
+    return mConnection;
+}
+
+
 
     /**
      * Unfortunately there is no direct way to focus inside X windows.

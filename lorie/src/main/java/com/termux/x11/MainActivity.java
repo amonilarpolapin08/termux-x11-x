@@ -1,5 +1,17 @@
 package com.termux.x11;
 
+/// controller
+// imports 
+
+import android.net.Uri;
+import com.termux.x11.controller.core.Callback;
+import com.termux.x11.controller.core.DownloadProgressDialog;
+import com.termux.x11.controller.widget.InputControlsView;
+import com.termux.x11.controller.winhandler.ProcessInfo;
+import com.termux.x11.controller.winhandler.WinHandler;
+import java.util.ArrayList;
+import java.util.List;
+
 import static android.Manifest.permission.WRITE_SECURE_SETTINGS;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.os.Build.VERSION.SDK_INT;
@@ -28,7 +40,6 @@ import android.os.Build.VERSION_CODES;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.os.SystemClock;
@@ -88,6 +99,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import com.termux.x11.R;
 
 @Keep @SuppressLint("ApplySharedPref")
 @SuppressWarnings({"deprecation", "unused"})
@@ -95,7 +107,7 @@ public class MainActivity extends AppCompatActivity {
     public static final String ACTION_STOP = "com.termux.x11.ACTION_STOP";
     public static final String ACTION_CUSTOM = "com.termux.x11.ACTION_CUSTOM";
 
-    public static Handler handler = new Handler(Looper.getMainLooper());
+    public static Handler handler = new Handler();
     private final Runnable connectRetry = this::tryConnect;
     FrameLayout frm;
     TouchInputHandler mInputHandler;
@@ -123,6 +135,8 @@ public class MainActivity extends AppCompatActivity {
 
     public Prefs prefs;
     LorieApp app;
+    private Controls controls; 
+    public Controls getControls() { return controls; }
 
     private boolean oldFullscreen = false, oldHideCutout = false;
     private OrientationEventListener orientationListener;
@@ -176,6 +190,41 @@ public class MainActivity extends AppCompatActivity {
         WeakReference<MainActivity> ref = instances.get(tag == null ? "" : tag);
         return ref != null ? ref.get() : null;
     }
+    
+    /**
+ * True when at least one MainActivity instance has an active LorieView connection
+ * to the X server. Used by the shell to decide whether the "background" X11
+ * surface should be detached (because the real in-app X11 is already drawing).
+ */
+public static boolean isPrimaryLorieAttached() {
+    for (WeakReference<MainActivity> ref : instances.values()) {
+        MainActivity a = ref.get();
+        if (a != null) {
+            LorieView lv = a.getLorieView();
+            if (lv != null && lv.connected())
+                return true;
+        }
+    }
+    return false;
+}
+
+/** Callback used by ShellScreen to be notified when the in-app X11 connection changes. */
+public interface X11ConnectionListener {
+    void onConnectionChanged(boolean connected);
+}
+
+private static volatile X11ConnectionListener x11ConnectionListener;
+
+public static void setX11ConnectionListener(X11ConnectionListener listener) {
+    x11ConnectionListener = listener;
+}
+
+private static void notifyX11ConnectionListener(boolean connected) {
+    X11ConnectionListener l = x11ConnectionListener;
+    if (l != null) {
+        try { l.onConnectionChanged(connected); } catch (Throwable ignored) { /* listener must not crash the UI */ }
+    }
+}
 
     /** Whichever window currently has input focus, or null if none does. */
     public static MainActivity getFocusedInstance() {
@@ -296,12 +345,46 @@ public class MainActivity extends AppCompatActivity {
         return null;
     }
 
+@Override
+public boolean dispatchKeyEvent(KeyEvent event) {
+    if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+        if (event.getAction() == KeyEvent.ACTION_UP && controls != null && controls.onBackPressed()) {
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            return true;
+        }
+    }
+    if (controls != null && controls.dispatchGamepadKeyEvent(event)) {
+        return true;
+    }
+    return super.dispatchKeyEvent(event);
+}
+
+@Override
+public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+    if (controls != null && controls.dispatchGamepadMotionEvent(ev)) {
+        return true;
+    }
+    return super.dispatchGenericMotionEvent(ev);
+}
+
+
+
+
+@Override
+public boolean dispatchTouchEvent(MotionEvent ev) {
+    if (controls != null && controls.dispatchTouch(ev)) return true;
+    return super.dispatchTouchEvent(ev);
+}
+
     @Override
     @SuppressLint({"AppCompatMethod", "ObsoleteSdkInt", "ClickableViewAccessibility", "WrongConstant", "UnspecifiedRegisterReceiverFlag"})
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         app = (LorieApp) getApplication();
+//X11Runtime.ensureX11ServerProcessStarted(this);
 
         String parsedTag = relaunchAsTaggedIfNeeded(getIntent(), true);
         if (parsedTag == null) {
@@ -391,6 +474,11 @@ public class MainActivity extends AppCompatActivity {
         if (pendingConnection != null)
             connectToService(pendingConnection);
 
+controls = new Controls(this);
+        controls.attach(savedInstanceState);
+        this.inputControlsView = controls.getInputControlsView();
+        this.winHandler = controls.getWinHandler();
+        
         if (tryConnect()) {
             final View content = findViewById(android.R.id.content);
             content.getViewTreeObserver().addOnPreDrawListener(mOnPredrawListener);
@@ -402,6 +490,20 @@ public class MainActivity extends AppCompatActivity {
 
         initStylusAuxButtons();
         initMouseAuxButtons();
+                
+        
+                getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (controls != null && controls.onBackPressed()) {
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
+        
 
         if (SDK_INT >= VERSION_CODES.TIRAMISU
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED
@@ -419,13 +521,21 @@ public class MainActivity extends AppCompatActivity {
         relaunchAsTaggedIfNeeded(intent, false);
     }
 
-    @Override
+        @Override
     protected void onDestroy() {
+        if (controls != null) controls.detach();
         handler.removeCallbacks(screenIdleTimeoutCheck);
         handler.removeCallbacks(serverWatchdog);
         if (mInputHandler != null)
             mInputHandler.onDestroy();
+        try {
+            LorieView lv = getLorieView();
+            if (lv != null && lv.connected()) {
+                lv.connect(-1);
+            }
+        } catch (Throwable ignored) {}
         instances.values().removeIf(ref -> ref.get() == this);
+        notifyX11ConnectionListener(isPrimaryLorieAttached());
         super.onDestroy();
     }
 
@@ -711,8 +821,9 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    void connectToService(IBinder ibinder) {
+       void connectToService(IBinder ibinder) {
         service = ICmdEntryInterface.Stub.asInterface(ibinder);
+       // X11ActivityBridge.setService(service);
         try {
             if (service != null && service.asBinder().isBinderAlive()) {
                 Log.v("MainActivity", "Extracting logcat fd.");
@@ -810,10 +921,10 @@ public class MainActivity extends AppCompatActivity {
         prefs = app.getPrefs(this);
 
         // There is no way back to the normal size from picture-in-picture, so the window is closed.
-        if (isInPictureInPictureMode && !prefs.PIP.get()) {
-            finish();
-            return;
-        }
+       if (SDK_INT >= VERSION_CODES.O && isInPictureInPictureMode && !prefs.PIP.get()) {
+    finish();
+    return;
+}
 
         applyWindowSettings();
         LorieView lorieView = getLorieView();
@@ -847,10 +958,20 @@ public class MainActivity extends AppCompatActivity {
 
         app.refreshNotificationIfShown();
     }
+    
+    
+@Override protected void onStart()   { super.onStart();  if (controls != null) controls.onStart();  
+//X11Runtime.INSTANCE.setLorieInputRouteTopVisible(true);
+}
+@Override protected void onStop()    { if (controls != null) controls.onStop();  super.onStop();
+//X11Runtime.INSTANCE.setLorieInputRouteTopVisible(false);
+ }
 
     @Override
     public void onResume() {
-        super.onResume();
+   super.onResume();
+   if (controls != null) controls.onResume(); 
+ //  X11Runtime.INSTANCE.setLorieInputRouteTopVisible(true);
         if (redirected)
             return;
 
@@ -885,7 +1006,14 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onPause() {
-        if (redirected) {
+   
+  //   X11Runtime.INSTANCE.setLorieInputRouteTopVisible(false);
+    if (!isInPictureInPictureMode()) {
+//if (controls != null) controls.onPause(); super.onPause(); 
+//    finish();
+  }
+        
+                if (redirected) {
             super.onPause();
             return;
         }
@@ -1221,9 +1349,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    @Override
-    public void onBackPressed() {
-    }
+  @Override
+public void onBackPressed() {
+    if (controls != null && controls.onBackPressed()) return;
+    super.onBackPressed();
+}
 
     private static float getSystemDimenFloat(String name, float fallback) {
         Resources resources = Resources.getSystem();
@@ -1234,19 +1364,24 @@ public class MainActivity extends AppCompatActivity {
         return value.type == TypedValue.TYPE_FLOAT ? value.getFloat() : fallback;
     }
 
-    public static boolean hasPipPermission(@NonNull Context context) {
-        AppOpsManager appOpsManager = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
-        if (appOpsManager == null)
-            return false;
-        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            return appOpsManager.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, android.os.Process.myUid(), context.getPackageName()) == AppOpsManager.MODE_ALLOWED;
-        else
-            return appOpsManager.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, android.os.Process.myUid(), context.getPackageName()) == AppOpsManager.MODE_ALLOWED;
-    }
+  public static boolean hasPipPermission(@NonNull Context context) {
+    if (SDK_INT < Build.VERSION_CODES.O)   // <-- add this line
+        return false;
+
+    AppOpsManager appOpsManager = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
+    if (appOpsManager == null)
+        return false;
+    else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        return appOpsManager.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, android.os.Process.myUid(), context.getPackageName()) == AppOpsManager.MODE_ALLOWED;
+    else
+        return appOpsManager.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, android.os.Process.myUid(), context.getPackageName()) == AppOpsManager.MODE_ALLOWED;
+}
 
     @RequiresApi(api = VERSION_CODES.O)
     @Override
     public void onUserLeaveHint() {
+    if (SDK_INT < Build.VERSION_CODES.O)   // <-- add this guard
+        return;
         if (redirected || !prefs.PIP.get() || !hasPipPermission(this) || !getLorieView().connected())
             return;
 
@@ -1297,6 +1432,7 @@ public class MainActivity extends AppCompatActivity {
         runOnUiThread(()-> {
             boolean connected = getLorieView().connected();
             lastServerHeartbeat = SystemClock.uptimeMillis();
+            notifyX11ConnectionListener(connected);  
             if (!connected)
                 setCapturingEnabled(false);
             else if (mExtraKeys != null)
@@ -1361,4 +1497,46 @@ public class MainActivity extends AppCompatActivity {
 
     public static class MainActivityTagged extends MainActivity {
     }
+    
+    // ═══════════════════════════════════════════════════════════════════════
+// xodos compat shims
+// Restores the fields/methods the xodos controller/** classes and
+// control.java expect on MainActivity, which the upstream rewrite dropped.
+// Fields are populated at runtime by control.java / EmbeddedX11Controller;
+// before that they're null and the getters return null.
+// ═══════════════════════════════════════════════════════════════════════
+public static final int OPEN_FILE_REQUEST_CODE = 102;
+
+public InputControlsView inputControlsView;
+public WinHandler winHandler;
+public DownloadProgressDialog preloaderDialog;
+public Callback<Uri> openFileCallback;
+
+public InputControlsView   getInputControlsView()   { return inputControlsView; }
+public WinHandler          getWinHandler()          { return winHandler; }
+public DownloadProgressDialog getPreloaderDialog()  { return preloaderDialog; }
+public void setOpenFileCallback(Callback<Uri> cb)   { this.openFileCallback = cb; }
+
+public List<ProcessInfo> getTermuxProcessorInfo(String tag) {
+    if (controls != null) {
+        List<ProcessInfo> list = controls.getAndroidProcessList();
+        if (list != null) return list;
+    }
+    return new ArrayList<>();
+}
+
+/** No-arg overload — the xodos code called {@code MainActivity.getInstance()} with no tag. */
+public static MainActivity getInstance() {
+    return getFocusedOrAnyInstance();
+}
+
+/** Static getter used by FullscreenWorkaround and others. */
+public static Prefs getPrefs() {
+    MainActivity a = getFocusedOrAnyInstance();
+    if (a != null && a.prefs != null) return a.prefs;
+    LorieApp app = LorieApp.getInstance();
+    return app != null ? app.builtInPrefs : null;
+}
+    
+    
 }

@@ -1,5 +1,7 @@
 package com.termux.x11;
 
+import com.termux.x11.R;
+import com.termux.x11.BuildConfig;
 import static android.Manifest.permission.POST_NOTIFICATIONS;
 import static android.Manifest.permission.WRITE_SECURE_SETTINGS;
 import static android.content.pm.PackageManager.PERMISSION_DENIED;
@@ -255,7 +257,7 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
         @SuppressLint("DiscouragedApi")
         int findId(String name) {
             //noinspection DataFlowIssue
-            return getResources().getIdentifier("lorie_pref_" + name, "string", getContext().getPackageName());
+            return getResources().getIdentifier("pref_" + name, "string", getContext().getPackageName());
         }
 
         /** @noinspection DataFlowIssue*/
@@ -309,6 +311,7 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
                 setVisible("pointerCapture", false);
                 setVisible("transformCapturedPointer", false);
                 setVisible("capturedPointerSpeedFactor", false);
+                setVisible("pip", false); 
             }
 
             boolean stylusAvailable = Arrays.stream(InputDevice.getDeviceIds())

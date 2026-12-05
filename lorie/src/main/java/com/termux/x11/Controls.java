@@ -247,13 +247,13 @@ File[] candidates = {
                 int nextHeader = content.indexOf("\n[", lineEnd);
                 String body = (nextHeader == -1) ? content.substring(lineEnd + 1) : content.substring(lineEnd + 1, nextHeader);
                 for (String dll : xinputDlls) {
-                    String prefix = "\"" + dll + "\"=";
-                    if (body.contains(prefix)) {
-                        body = body.replaceAll("(?m)^" + java.util.regex.Pattern.quote(prefix) + ".*$", prefix + dllMode);
-                    } else {
-                        body = prefix + dllMode + "\n" + body;
-                    }
-                }
+    String dllPrefix = "\"" + dll + "\"=";
+    if (body.contains(dllPrefix)) {
+        body = body.replaceAll("(?m)^" + java.util.regex.Pattern.quote(dllPrefix) + ".*$", dllPrefix + dllMode);
+    } else {
+        body = dllPrefix + dllMode + "\n" + body;
+    }
+}
                 content = content.substring(0, lineEnd + 1) + body + (nextHeader == -1 ? "" : content.substring(nextHeader));
             }
 

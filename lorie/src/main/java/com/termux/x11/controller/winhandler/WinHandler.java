@@ -98,7 +98,7 @@ public class WinHandler {
         }
         String prefix = System.getenv("PREFIX");
         if (prefix == null || prefix.isEmpty()) {
-            prefix = "/data/data/com.termux/files/usr";
+            prefix = "/data/data/com.termux/files/usr/";
         }
         return new File(prefix, "tmp/fake-input");
     }

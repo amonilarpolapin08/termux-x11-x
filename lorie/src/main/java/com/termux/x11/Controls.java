@@ -185,11 +185,17 @@ public class Controls {
         boolean xinputEnabled = (inputFlags & WinHandler.FLAG_INPUT_TYPE_XINPUT) != 0;
         boolean dinputEnabled = (inputFlags & WinHandler.FLAG_INPUT_TYPE_DINPUT) != 0;
 
-        File[] candidates = {
-                new File(activity.getFilesDir(), "home/.wine/user.reg"),
-                new File(activity.getFilesDir(), "usr/var/lib/xodos/.wine/user.reg"),
-                new File("/data/data/com.termux/files/home/.wine/user.reg")
-        };
+        String home = System.getenv("HOME");
+String prefix = System.getenv("PREFIX");
+if (home == null || home.isEmpty()) home = "/data/data/com.termux/files/home/";
+if (prefix == null || prefix.isEmpty()) prefix = "/data/data/com.termux/files/usr/";
+
+File[] candidates = {
+// add your Wine prefix path here 
+        new File(home, ".wine/user.reg"),
+        new File(prefix, "opt/wine/.wine/user.reg"),
+        new File(prefix, "glibc/wine/.wine/user.reg")
+};
 
         File userReg = null;
         for (File f : candidates) {

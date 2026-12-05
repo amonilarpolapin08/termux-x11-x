@@ -91,7 +91,7 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
                 if (new File("/data/data/com.termux/files").exists()) {
                     baseDir = "/data/data/com.termux/files";
                 } else {
-                    baseDir = "/data/data/com.xodos/files";
+                    baseDir = "/data/data/app.xodos2/files";
                 }
 
                 // Default displays per environment

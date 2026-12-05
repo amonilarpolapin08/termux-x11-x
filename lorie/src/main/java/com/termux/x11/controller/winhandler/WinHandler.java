@@ -1,6 +1,7 @@
 package com.termux.x11.controller.winhandler;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Build;
@@ -20,6 +21,7 @@ import com.termux.x11.controller.inputcontrols.FakeInputWriter;
 import com.termux.x11.controller.inputcontrols.GamepadState;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.DatagramPacket;
@@ -86,21 +88,69 @@ public class WinHandler {
 
     public WinHandler(MainActivity activity) {
         this.activity = activity;
-                this.fakeInputPath = resolveFakeInputDir().getAbsolutePath();
-
+        this.fakeInputPath = resolveFakeInputDir().getAbsolutePath();
     }
 
-        private File resolveFakeInputDir() {
+    private File resolveFakeInputDir() {
         String envDir = System.getenv("FAKE_EVDEV_DIR");
         if (envDir != null && !envDir.isEmpty()) {
             return new File(envDir);
         }
-        return new File(activity.getFilesDir(), "usr/tmp/fake-input");
+        String prefix = System.getenv("PREFIX");
+        if (prefix == null || prefix.isEmpty()) {
+            prefix = "/data/data/com.termux/files/usr";
+        }
+        return new File(prefix, "tmp/fake-input");
     }
-
 
     public String getFakeInputPath() {
         return fakeInputPath;
+    }
+
+    /* ============================================================
+     * NATIVE LIB DEPLOYMENT (assets/libfakeinput.so -> $PREFIX/lib)
+     * ============================================================ */
+    private void deployNativeLib() {
+        final String assetName = "libfakeinput.so";
+        final String fileName = "libfakeinput.so";
+
+        String prefix = System.getenv("PREFIX");
+        String home = System.getenv("HOME");
+
+        File destDir;
+        if (prefix != null && !prefix.isEmpty()) {
+            destDir = new File(prefix, "lib");
+        } else if (home != null && !home.isEmpty()) {
+            destDir = new File(home, "lib");
+        } else {
+            destDir = new File(activity.getFilesDir(), "lib");
+        }
+
+        if (!destDir.exists() && !destDir.mkdirs()) {
+            Log.e(TAG, "Cannot create native lib dir: " + destDir);
+            return;
+        }
+
+        File outFile = new File(destDir, fileName);
+        AssetManager am = activity.getAssets();
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            in = am.open(assetName);
+            out = new FileOutputStream(outFile);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.getFD().sync();
+            outFile.setReadable(true, false);
+            outFile.setExecutable(true, false);
+            Log.i(TAG, "Deployed native lib: " + outFile.getAbsolutePath());
+        } catch (IOException e) {
+            Log.e(TAG, "Deploy native lib failed: " + e.getMessage());
+        } finally {
+            try { if (in != null) in.close(); } catch (IOException ignored) {}
+            try { if (out != null) out.close(); } catch (IOException ignored) {}
+        }
     }
 
     public void setSlotConfiguration(int slot, int mode, String descriptor, int deviceId) {
@@ -637,6 +687,7 @@ public class WinHandler {
             } catch (UnknownHostException ignored) {}
         }
 
+        deployNativeLib();
         initFakeInputWriters();
         startVibrationListener();
         running = true;

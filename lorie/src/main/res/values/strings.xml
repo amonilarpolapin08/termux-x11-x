@@ -459,4 +459,10 @@ E.g. <b>META</b> for <i>META key</i>, \n
 <string name="displays_dialog_empty">No external displays connected</string>
 <string name="displays_dialog_title">Select display</string>
 
+<string name="input_mode">Input Mode</string>
+<string name="input_mode_both">Both (XInput + DInput)</string>
+<string name="input_mode_xinput">XInput</string>
+<string name="input_mode_dinput">DirectInput(DInput)</string>
+<string name="xinput_disable">Disable XInput (requires restart)</string>
+
 </resources>

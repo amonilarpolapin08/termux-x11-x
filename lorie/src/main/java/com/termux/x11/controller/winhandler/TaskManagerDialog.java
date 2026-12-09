@@ -23,6 +23,8 @@ import com.termux.x11.controller.core.StringUtils;
 import com.termux.x11.controller.widget.CPUListView;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -44,14 +46,17 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
         cancelButton.setText(R.string.new_task);
         cancelButton.setOnClickListener((v) -> {
             dismiss();
-            ContentDialog.prompt(activity, R.string.new_task, "exec ", (command) -> {
+            // Removed "exec " prefix so the user can type commands directly (e.g. "ls")
+            ContentDialog.prompt(activity, R.string.new_task, "", (command) -> {
                 if (command == null || command.trim().isEmpty()) return;
+                
                 String cmd = command.trim();
                 if (cmd.toLowerCase().endsWith(".exe")) {
                     cmd = "xfex " + cmd;
                 }
-                sendToTermuxSession(cmd);
+                
                 Toast.makeText(activity, "Running: " + cmd, Toast.LENGTH_SHORT).show();
+                sendToTermuxSession(cmd);
             });
         });
 
@@ -70,22 +75,21 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
 
     /**
      * Sends a command to the Termux app's terminal session via the shared-UID
-     * RunCommandService. Because termux-x11 and Termux share the same UID,
-     * we can target Termux's service directly with an explicit component.
+     * RunCommandService. Falls back to Android SH if Termux service fails.
      */
     private void sendToTermuxSession(String command) {
         new Thread(() -> {
             try {
-                String baseDir = new File("/data/data/com.termux/files").exists()
-                        ? "/data/data/com.termux/files"
-                        : "/data/data/app.xodos2/files";
+                // Determine the base directory dynamically
+                String baseDir = null;
+                if (new File("/data/data/com.termux/files").exists()) {
+                    baseDir = "/data/data/com.termux/files";
+                } else if (new File("/data/data/app.xodos2/files").exists()) {
+                    baseDir = "/data/data/app.xodos2/files";
+                }
 
-                // Encode as a shell-quoted array: 'bash' '-c' 'your command'
-                String[] cmdArray = new String[] { "bash", "-c", command };
-                StringBuilder script = new StringBuilder();
-                for (String s : cmdArray) {
-                    if (script.length() > 0) script.append(' ');
-                    script.append('\'').append(s.replace("'", "'\\''")).append('\'');
+                if (baseDir == null) {
+                    throw new IOException("Termux files directory not found");
                 }
 
                 Intent intent = new Intent();
@@ -95,18 +99,72 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
                 );
                 intent.setAction("com.termux.RUN_COMMAND");
                 intent.putExtra("com.termux.RUN_COMMAND_PATH", baseDir + "/usr/bin/bash");
-                intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[] { "-c", script.toString() });
+                // Pass the command directly as bash -c "command"
+                intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[] { "-c", command });
                 intent.putExtra("com.termux.RUN_COMMAND_WORKDIR", baseDir + "/home");
                 intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
                 intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
 
+                // Attempt to start Termux RunCommandService
                 activity.startService(intent);
+                
             } catch (Exception e) {
-                activity.runOnUiThread(() ->
-                        Toast.makeText(activity, "Failed to send to Termux: " + e.getMessage(),
-                                Toast.LENGTH_LONG).show());
+                // Catch SecurityException, FileNotFound, or any other issue
+                final String errorMsg = e.getMessage() != null ? e.getMessage() : e.toString();
+                
+                activity.runOnUiThread(() -> 
+                    Toast.makeText(activity, "Termux failed: " + errorMsg + "\nFalling back to Android SH...", Toast.LENGTH_LONG).show()
+                );
+                
+                // Fallback to Android's /system/bin/sh
+                runAndroidShFallback(command);
             }
         }).start();
+    }
+
+    /**
+     * Fallback execution using Android's built-in sh.
+     * Prevents app crashes by handling exceptions and consuming output streams.
+     */
+    private void runAndroidShFallback(String command) {
+        new Thread(() -> {
+            try {
+                // We use /system/bin/sh and pass the command as -c argument
+                Process proc = Runtime.getRuntime().exec(new String[] { "/system/bin/sh", "-c", command });
+                
+                // Consume streams to prevent process blocking
+                new Thread(() -> consumeStream(proc.getInputStream())).start();
+                new Thread(() -> consumeStream(proc.getErrorStream())).start();
+                
+                int exitCode = proc.waitFor();
+                
+                if (exitCode != 0) {
+                    activity.runOnUiThread(() -> 
+                        Toast.makeText(activity, "SH fallback exited with code: " + exitCode, Toast.LENGTH_SHORT).show()
+                    );
+                } else {
+                    activity.runOnUiThread(() -> 
+                        Toast.makeText(activity, "Executed via SH fallback.", Toast.LENGTH_SHORT).show()
+                    );
+                }
+            } catch (IOException | InterruptedException e) {
+                activity.runOnUiThread(() -> 
+                    Toast.makeText(activity, "SH fallback crashed: " + e.getMessage(), Toast.LENGTH_LONG).show()
+                );
+            }
+        }).start();
+    }
+
+    private void consumeStream(InputStream in) {
+        try {
+            byte[] buf = new byte[1024];
+            while (in.read(buf) != -1) {
+                // Just read and discard to prevent buffer overflow blocking
+            }
+        } catch (IOException ignored) {
+        } finally {
+            try { in.close(); } catch (IOException ignored) {}
+        }
     }
 
     // ---------- Rest of the original methods (unchanged) ----------

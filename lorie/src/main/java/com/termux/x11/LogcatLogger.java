@@ -36,7 +36,7 @@ public class LogcatLogger {
 
                 if (!dir.exists()) dir.mkdirs();
 
-                File logFile = new File(dir, "app.log");
+                File logFile = new File(dir, "app.txt");
                 writer = new FileWriter(logFile, true);
 
                 Runtime.getRuntime().exec("logcat -c");

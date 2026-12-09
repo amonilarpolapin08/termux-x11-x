@@ -137,6 +137,11 @@ int LorieBuffer_lock(LorieBuffer* _Nullable buffer, void* _Nullable * _Nonnull o
 int LorieBuffer_unlock(LorieBuffer* _Nullable buffer);
 
 /**
+ * Whether the buffer is locked with LorieBuffer_lock.
+ */
+bool LorieBuffer_isLocked(LorieBuffer* _Nullable buffer);
+
+/**
  * Send the AHardwareBuffer to an AF_UNIX socket.
  *
  * @param buffer
@@ -154,11 +159,17 @@ void LorieBuffer_recvHandleFromUnixSocket(int socketFd, LorieBuffer* _Nullable *
 
 /**
  * Attach buffer to GL. Must be done on GL thread.
- * After attaching subsequent call to LorieBuffer_release must be done only from GL thread.
  *
  * @param buffer the buffer to be attached.
  */
 void LorieBuffer_attachToGL(LorieBuffer* _Nullable buffer);
+
+/**
+ * Release what LorieBuffer_attachToGL created. Must be done on GL thread.
+ *
+ * @param buffer the buffer to be detached.
+ */
+void LorieBuffer_detachFromGL(LorieBuffer* _Nullable buffer);
 
 /**
  * Call glBindTexture for the buffer.
@@ -168,6 +179,15 @@ void LorieBuffer_attachToGL(LorieBuffer* _Nullable buffer);
 void LorieBuffer_bindTexture(LorieBuffer* _Nullable buffer);
 
 /**
+ * Upload rows [y1, y2) of an fd-backed buffer into its bound texture.
+ *
+ * @param buffer the buffer to be uploaded.
+ * @param y1 the first row.
+ * @param y2 the row after the last one.
+ */
+void LorieBuffer_uploadRows(LorieBuffer* _Nullable buffer, int y1, int y2);
+
+/**
  * Get the GL texture id the buffer is attached to (see LorieBuffer_attachToGL).
  * Returns 0 if the buffer was not attached to GL yet.
  *
@@ -175,22 +195,6 @@ void LorieBuffer_bindTexture(LorieBuffer* _Nullable buffer);
  * @return
  */
 unsigned int LorieBuffer_getGLTextureId(LorieBuffer* _Nullable buffer);
-
-/**
- * Get width of the buffer.
- *
- * @param buffer
- * @return
- */
-
-int LorieBuffer_getWidth(LorieBuffer* _Nullable buffer);
-/**
- * Get height of the buffer.
- *
- * @param buffer
- * @return
- */
-int LorieBuffer_getHeight(LorieBuffer* _Nullable buffer);
 
 /**
  * Check if the buffer is RGBA.
@@ -233,6 +237,26 @@ LorieBuffer* _Nullable LorieBufferList_first(struct xorg_list* _Nullable list);
  * @return buffer if it is present, NULL otherwise.
  */
 LorieBuffer* _Nullable LorieBufferList_findById(struct xorg_list* _Nullable list, uint64_t id);
+
+/**
+ * Receives a raw AHardwareBuffer handle (not wrapped into a LorieBuffer) from an AF_UNIX socket.
+ * Used for buffers handed over directly by DRI3 clients, as opposed to LorieBuffer_recvHandleFromUnixSocket.
+ *
+ * @param socketFd socket to receive the handle from.
+ * @param outBuffer receives the buffer handle.
+ * @return 0 on success, an error code otherwise.
+ */
+int LorieBuffer_recvAHardwareBufferHandleFromUnixSocket(int socketFd, AHardwareBuffer* _Nullable * _Nonnull outBuffer);
+
+/**
+ * Describes a raw AHardwareBuffer, as obtained from LorieBuffer_recvAHardwareBufferHandleFromUnixSocket.
+ */
+void LorieBuffer_describeAHardwareBuffer(AHardwareBuffer* _Nonnull buffer, AHardwareBuffer_Desc* _Nonnull outDesc);
+
+/**
+ * Releases a raw AHardwareBuffer, as obtained from LorieBuffer_recvAHardwareBufferHandleFromUnixSocket.
+ */
+void LorieBuffer_releaseAHardwareBuffer(AHardwareBuffer* _Nonnull buffer);
 
 #undef STATIC_INLINE
 

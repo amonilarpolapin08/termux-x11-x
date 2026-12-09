@@ -2,6 +2,7 @@ package com.termux.x11.controller.winhandler;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
@@ -21,26 +22,18 @@ import com.termux.x11.controller.core.ProcessHelper;
 import com.termux.x11.controller.core.StringUtils;
 import com.termux.x11.controller.widget.CPUListView;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Timer;
 import java.util.TimerTask;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfoListener {
     private final MainActivity activity;
     private final LayoutInflater inflater;
     private Timer timer;
     private final Object lock = new Object();
-
-    // Dynamic environment – set after async detection
-    private volatile String[] env;
-    private volatile String shellPath;
-    private final CountDownLatch envLatch = new CountDownLatch(1);
 
     public TaskManagerDialog(MainActivity activity) {
         super(activity, R.layout.task_manager_dialog);
@@ -49,22 +42,21 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
         setTitle(R.string.task_manager);
         setIcon(R.drawable.icon_task_manager);
 
-        // Start environment detection in background
-        initEnvironment();
-
         Button cancelButton = findViewById(R.id.BTCancel);
         cancelButton.setText(R.string.new_task);
         cancelButton.setOnClickListener((v) -> {
             dismiss();
-            ContentDialog.prompt(activity, R.string.new_task, "CMD", (command) -> {
+            // Removed "exec " prefix so the user can type commands directly (e.g. "ls")
+            ContentDialog.prompt(activity, R.string.new_task, "", (command) -> {
                 if (command == null || command.trim().isEmpty()) return;
+                
                 String cmd = command.trim();
                 if (cmd.toLowerCase().endsWith(".exe")) {
-                    runNativeCommand("xfex " + cmd);
-                } else {
-                    runNativeCommand(cmd);
+                    cmd = "xfex " + cmd;
                 }
+                
                 Toast.makeText(activity, "Running: " + cmd, Toast.LENGTH_SHORT).show();
+                sendToTermuxSession(cmd);
             });
         });
 
@@ -82,100 +74,97 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
     }
 
     /**
-     * Detects base directory, shell, and display number asynchronously.
+     * Sends a command to the Termux app's terminal session via the shared-UID
+     * RunCommandService. Falls back to Android SH if Termux service fails.
      */
-    private void initEnvironment() {
+    private void sendToTermuxSession(String command) {
         new Thread(() -> {
             try {
-                String baseDir;
+                // Determine the base directory dynamically
+                String baseDir = null;
                 if (new File("/data/data/com.termux/files").exists()) {
                     baseDir = "/data/data/com.termux/files";
-                } else {
-                    baseDir = "/data/data/com.xodos/files";
+                } else if (new File("/data/data/app.xodos2/files").exists()) {
+                    baseDir = "/data/data/app.xodos2/files";
                 }
 
-                // Default displays per environment
-                String defaultDisplay = baseDir.contains("com.termux") ? ":0" : ":4";
-                String display = defaultDisplay;
-
-                // Try to extract display from termux-x11 process
-                try {
-                    Process ps = Runtime.getRuntime().exec(new String[] { "/system/bin/sh", "-c", "ps -A" });
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(ps.getInputStream()));
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        if (line.contains("termux-x11")) {
-                            // Split on any whitespace
-                            String[] parts = line.split("\\s+");
-                            for (String part : parts) {
-                                if (part.startsWith(":")) {
-                                    // e.g., ":4"
-                                    display = part;
-                                    break;
-                                }
-                            }
-                            if (!display.equals(defaultDisplay)) break;
-                        }
-                    }
-                    reader.close();
-                    ps.destroy();
-                } catch (Exception e) {
-                    // ignore, keep default
+                if (baseDir == null) {
+                    throw new IOException("Termux files directory not found");
                 }
 
-                // Build environment array
-                env = new String[] {
-                    "PREFIX=" + baseDir + "/usr",
-                    "HOME=" + baseDir + "/home",
-                    "TMPDIR=" + baseDir + "/usr/tmp",
-                    "PATH=/usr/bin:" + baseDir + "/usr/bin",
-                    "DISPLAY=" + display,
-                    "XDG_RUNTIME_DIR=" + baseDir + "/usr/tmp"
-                };
+                Intent intent = new Intent();
+                intent.setClassName(
+                        baseDir.contains("com.termux") ? "com.termux" : "app.xodos2",
+                        "com.termux.app.RunCommandService"
+                );
+                intent.setAction("com.termux.RUN_COMMAND");
+                intent.putExtra("com.termux.RUN_COMMAND_PATH", baseDir + "/usr/bin/bash");
+                // Pass the command directly as bash -c "command"
+                intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[] { "-c", command });
+                intent.putExtra("com.termux.RUN_COMMAND_WORKDIR", baseDir + "/home");
+                intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
+                intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
 
-                // Shell path
-                shellPath = baseDir + "/usr/bin/bash";
-            } finally {
-                envLatch.countDown();
+                // Attempt to start Termux RunCommandService
+                activity.startService(intent);
+                
+            } catch (Exception e) {
+                // Catch SecurityException, FileNotFound, or any other issue
+                final String errorMsg = e.getMessage() != null ? e.getMessage() : e.toString();
+                
+                activity.runOnUiThread(() -> 
+                    Toast.makeText(activity, "Termux failed: " + errorMsg + "\nFalling back to Android SH...", Toast.LENGTH_LONG).show()
+                );
+                
+                // Fallback to Android's /system/bin/sh
+                runAndroidShFallback(command);
             }
         }).start();
     }
 
     /**
-     * Waits for environment detection to complete, then runs the command.
+     * Fallback execution using Android's built-in sh.
+     * Prevents app crashes by handling exceptions and consuming output streams.
      */
-    private void runNativeCommand(String command) {
+    private void runAndroidShFallback(String command) {
         new Thread(() -> {
             try {
-                // Wait up to 2 seconds for environment to be ready
-                if (!envLatch.await(2, TimeUnit.SECONDS) || env == null || shellPath == null) {
-                    activity.runOnUiThread(() ->
-                        Toast.makeText(activity, "Environment not ready, please try again", Toast.LENGTH_SHORT).show()
-                    );
-                    return;
-                }
-
-                Process proc = Runtime.getRuntime().exec(
-                    new String[] { shellPath, "-c", command },
-                    env
-                );
-                proc.getOutputStream().close();
+                // We use /system/bin/sh and pass the command as -c argument
+                Process proc = Runtime.getRuntime().exec(new String[] { "/system/bin/sh", "-c", command });
+                
+                // Consume streams to prevent process blocking
                 new Thread(() -> consumeStream(proc.getInputStream())).start();
                 new Thread(() -> consumeStream(proc.getErrorStream())).start();
-                proc.waitFor();
-            } catch (IOException e) {
-                activity.runOnUiThread(() ->
-                    Toast.makeText(activity, "Failed to run: " + command, Toast.LENGTH_SHORT).show()
+                
+                int exitCode = proc.waitFor();
+                
+                if (exitCode != 0) {
+                    activity.runOnUiThread(() -> 
+                        Toast.makeText(activity, "SH fallback exited with code: " + exitCode, Toast.LENGTH_SHORT).show()
+                    );
+                } else {
+                    activity.runOnUiThread(() -> 
+                        Toast.makeText(activity, "Executed via SH fallback.", Toast.LENGTH_SHORT).show()
+                    );
+                }
+            } catch (IOException | InterruptedException e) {
+                activity.runOnUiThread(() -> 
+                    Toast.makeText(activity, "SH fallback crashed: " + e.getMessage(), Toast.LENGTH_LONG).show()
                 );
-            } catch (InterruptedException ignored) {}
+            }
         }).start();
     }
 
-    private void consumeStream(java.io.InputStream in) {
+    private void consumeStream(InputStream in) {
         try {
             byte[] buf = new byte[1024];
-            while (in.read(buf) != -1) {}
-        } catch (IOException ignored) {}
+            while (in.read(buf) != -1) {
+                // Just read and discard to prevent buffer overflow blocking
+            }
+        } catch (IOException ignored) {
+        } finally {
+            try { in.close(); } catch (IOException ignored) {}
+        }
     }
 
     // ---------- Rest of the original methods (unchanged) ----------
@@ -223,10 +212,10 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
             } else if (itemId == R.id.process_end) {
                 if (processInfo.wow64Process) {
                     ContentDialog.confirm(activity, R.string.do_you_want_to_end_this_process, () ->
-                        winHandler.killProcess(processInfo.name));
+                            winHandler.killProcess(processInfo.name));
                 } else {
                     ContentDialog.confirm(activity, R.string.do_you_want_to_end_this_process, () ->
-                        android.os.Process.killProcess(processInfo.pid));
+                            android.os.Process.killProcess(processInfo.pid));
                 }
             }
             return true;

@@ -1,14 +1,16 @@
 package com.termux.x11.utils;
 
+import static android.os.Build.VERSION.SDK_INT;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import android.annotation.SuppressLint;
 import android.graphics.Color;
+import android.os.Build.VERSION_CODES;
 import android.graphics.drawable.ColorDrawable;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.KeyEvent;
-import android.view.KeyCharacterMap;
 
 import android.widget.Button;
 import android.widget.EditText;
@@ -53,7 +55,6 @@ public class X11ToolbarViewPager {
                 ExtraKeysView extraKeysView = (ExtraKeysView) layout;
                 mActivity.mExtraKeys = new TermuxX11ExtraKeys(mEventListener, mActivity, extraKeysView);
                 extraKeysView.reload();
-                extraKeysView.setExtraKeysViewClient(mActivity.mExtraKeys);
                 extraKeysView.setOnHoverListener((v, e) -> true);
                 extraKeysView.setOnGenericMotionListener((v, e) -> true);
             } else {
@@ -63,18 +64,18 @@ public class X11ToolbarViewPager {
 
                 editText.setOnEditorActionListener((v, actionId, event) -> {
                     String textToSend = editText.getText().toString();
-                    if (textToSend.isEmpty()) textToSend = "\r";
-                    KeyEvent e = new KeyEvent(0, textToSend, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
-                    mEventListener.onKey(mActivity.getLorieView(), 0, e);
+                    if (textToSend.isEmpty()) textToSend = "\n";
+                    mActivity.getLorieView().sendTextEvent(textToSend.getBytes(UTF_8));
 
                     editText.setText("");
                     return true;
                 });
 
-                editText.setOnCapturedPointerListener((v2, e2) -> {
-                    MainActivity.setCapturingEnabled(false);
-                    return false;
-                });
+                if (SDK_INT >= VERSION_CODES.O)
+                    editText.setOnCapturedPointerListener((v2, e2) -> {
+                        mActivity.setCapturingEnabled(false);
+                        return false;
+                    });
 
                 back.setOnClickListener(v -> mActivity.getTerminalToolbarViewPager().setCurrentItem(0, true));
                 back.setTextColor(0xFFFFFFFF);
@@ -113,11 +114,9 @@ public class X11ToolbarViewPager {
 
     public static class OnPageChangeListener extends ViewPager.SimpleOnPageChangeListener {
         final MainActivity act;
-        final ViewPager mTerminalToolbarViewPager;
 
-        public OnPageChangeListener(MainActivity activity, ViewPager viewPager) {
+        public OnPageChangeListener(MainActivity activity) {
             this.act = activity;
-            this.mTerminalToolbarViewPager = viewPager;
         }
 
         @Override
@@ -125,7 +124,7 @@ public class X11ToolbarViewPager {
             if (position == 0) {
                 act.getLorieView().requestFocus();
             } else {
-                final EditText editText = mTerminalToolbarViewPager.findViewById(R.id.terminal_toolbar_text_input);
+                final EditText editText = act.getTerminalToolbarViewPager().findViewById(R.id.terminal_toolbar_text_input);
                 if (editText != null) editText.requestFocus();
             }
         }

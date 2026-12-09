@@ -25,16 +25,22 @@ git submodule update --init --recursive
 Just like any other X server.
 
 ## Setup Instructions
-Termux:X11 requires Android 8 or later. It consists of an Android app and a companion termux package, and you must install both.
+Termux:X11 requires Android 7 or later. It consists of an Android app and a companion termux package, and you must install both.
 
-The Android app is available via the [nightly release tag](https://github.com/termux/termux-x11/releases/tag/nightly) of this repository. Download and install `termux-x11-universal-debug.apk`.
+The Android app is available via the [nightly release tag](https://github.com/termux/termux-x11/releases/tag/nightly) of this repository. Download and install `termux-x11-universal-release.apk`.
 
 The companion termux package is available from the termux graphical repository. You can ensure it's enabled and install this package with `pkg i x11-repo && pkg i termux-x11-nightly`. If you need to, you can also download a `.deb` or `*.tar.xz` from the same nightly release tag as above.
 
-### Termux with Termux:X11 embedded
-On some devices (e.g. Samsung OneUI), native processes spawned in the background instead of by the visible foreground app get throttled by the `cpuset` scheduler, making Termux:X11 slow or unresponsive. To work around this, Termux:X11 can be built directly into Termux itself, so its process is always spawned as part of Termux's own foreground app.
+### Avoiding slowdowns
+<details>
+<summary>Android gives less CPU time to apps that aren't on screen — install the sharedUid APK to avoid this</summary>
 
-Such an integrated build is available as `termux-app_debug_universal.apk` from the [nightly release tag](https://github.com/termux/termux-x11/releases/tag/nightly). Install it in place of your regular Termux app; `termux-x11` and `shell-loader` will automatically detect and prefer it over a standalone Termux:X11 installation, so no further setup is required.
+Android gives less CPU time to apps that aren't on screen. Once Termux:X11 opens, Android treats Termux itself as no longer being on screen, so things running inside Termux (like your desktop apps) can slow down.
+
+To avoid this, install `termux-x11-universal-sharedUid-release.apk` instead of the regular one (same [nightly release tag](https://github.com/termux/termux-x11/releases/tag/nightly)). This variant runs as part of Termux itself, so Android keeps treating it as one app and doesn't slow it down.
+
+This variant only works with the Termux app installed **from GitHub**, not F-Droid or Google Play — those are signed with different keys, and a shared UID requires matching signatures.
+</details>
 
 Finally, most people will want to use a desktop environment with Termux:X11. If you don't know what that means or don't know which one to pick, run `pkg i xfce` (also from `x11-repo`) to install a good one to start with. The rest of these instructions will assume that your goal is to run an XFCE desktop, or that you can modify the instructions as you follow them for your actual goal.
 
@@ -80,6 +86,19 @@ For some reason some devices show screen with swapped colours, in this case you 
 termux-x11 :1 -force-bgra -xstartup "xfce4-session"
 ```
 
+## Running multiple displays as separate windows
+Each display normally shares the single Termux:X11 window. Pass `-tag <tag>` to open a display as its own Android window instead:
+```
+termux-x11 :1 -tag main -xstartup "xfce4-session"
+termux-x11 :2 -tag second -xstartup "xfce4-session"
+```
+Re-running a tag brings its window back to front instead of opening a duplicate.
+
+To bring up a tagged window's activity:
+```
+am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity -d main
+```
+
 ## Using with proot environment
 If you plan to use the program with proot, keep in mind that you need to launch proot/proot-distro with the --shared-tmp option. 
 
@@ -119,7 +138,7 @@ export CLASSPATH=$(/system/bin/pm path com.termux.x11 | cut -d: -f2)
 
 termux-x11's X server runs in process with name "termux-x11". You can kill it by
 ```
-pkill termux-x11
+pkill -f termux-x11
 ```
 
 ### Closing Android activity (running in foreground, not X server)
@@ -128,16 +147,15 @@ pkill termux-x11
 am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11
 ```
 
+To close a window opened with `-tag`:
+```
+am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11 --es document_tag main
+```
+
 ### Opening Termux:X11 activity from command line
 
-If you're using the standalone Termux:X11 app:
 ```
 am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity
-```
-
-If Termux:X11 is embedded into another app (see [Termux with Termux:X11 embedded](#termux-with-termuxx11-embedded)), replace `com.termux.x11` with that app's package name, e.g. for Termux itself:
-```
-am start --user 0 -n com.termux/com.termux.x11.MainActivity
 ```
 
 ### Logs

@@ -28,18 +28,11 @@ jobs:
       with:
         submodules: false
         fetch-depth: 1
-    - name: Checkout termux-app
-      uses: actions/checkout@v7
-      with:
-        repository: termux/termux-app
-        ref: v0.118.3
-        path: termux-app
-        fetch-depth: 1
     - name: Validation
-      uses: gradle/actions/wrapper-validation@v6
+      uses: gradle/actions/wrapper-validation@v6.4.1
 
     - name: Java setup
-      uses: actions/setup-java@v5
+      uses: actions/setup-java@v6
       with:
         distribution: 'temurin'
         java-version: '17'
@@ -59,49 +52,32 @@ jobs:
       run: git submodule update --init --recursive --jobs 8 --depth 1
 
     - name: Build
-      run: ./gradlew assembleDebug
-    - name: Build companion package
-      run: ./build_termux_package
+      run: ./gradlew assembleDebug assembleRelease
     - name: Store app-universal-debug
       uses: actions/upload-artifact@v7
       with:
         name: termux-x11-universal-debug
-        path: ./lorie-app/build/outputs/apk/debug/termux-x11-universal-debug.apk
+        path: ./lorie-app/build/outputs/apk/standalone/debug/termux-x11-universal-debug.apk
+
+    - name: Store sharedUid-debug APK
+      uses: actions/upload-artifact@v7
+      with:
+        name: termux-x11-sharedUid-debug
+        path: ./lorie-app/build/outputs/apk/sharedUid/debug/termux-x11-universal-sharedUid-debug.apk
 
     - name: Store companion package
       uses: actions/upload-artifact@v7
       with:
         name: termux-companion packages
         path: |
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-all.deb
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-any.pkg.tar.xz
-        
+          ./shell-loader/build/outputs/companion/termux-x11-*-all.deb
+          ./shell-loader/build/outputs/companion/termux-x11-*-any.pkg.tar.xz
+
     - name: Store unstripped libraries with debug symbols
       uses: actions/upload-artifact@v7
       with:
         name: termux-x11-unstripped-libraries-for-ndk-stack
         path: ./lorie/build/intermediates/cxx/Debug/*
-
-    - name: Apply termux-app integration patch
-      working-directory: termux-app
-      run: |
-        git apply ../.github/termux-app-integration/agp-upgrade.patch
-        git apply ../.github/termux-app-integration/termux-app.patch
-        mkdir -p .integration-placeholders/shell-loader-parent
-        cp -r ../gradle/wrapper/. gradle/wrapper/
-        cp ../gradlew gradlew
-        cp ../gradlew.bat gradlew.bat
-        chmod +x gradlew
-
-    - name: Build termux-app with :lorie integrated
-      working-directory: termux-app
-      run: ./gradlew :app:assembleDebug
-
-    - name: Store termux-app+termux-x11 integrated debug APK
-      uses: actions/upload-artifact@v7
-      with:
-        name: termux-app-x11-integrated-debug
-        path: termux-app/app/build/outputs/apk/debug/termux-app_debug_universal.apk
 
     - name: Update Nightly Release
       uses: andelf/nightly-release@main
@@ -117,7 +93,28 @@ jobs:
           This is a nightly release of the termux-x11 app.
           Based on ${{ github.sha }}
         files: |
-          ./lorie-app/build/outputs/apk/debug/termux-x11-universal-debug.apk
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-all.deb
-          ./lorie-app/build/outputs/apk/debug/termux-x11-*-any.pkg.tar.xz
-          ./termux-app/app/build/outputs/apk/debug/termux-app_debug_universal.apk
+          ./lorie-app/build/outputs/apk/standalone/release/termux-x11-universal-release.apk
+          ./lorie-app/build/outputs/apk/sharedUid/release/termux-x11-universal-sharedUid-release.apk
+          ./shell-loader/build/outputs/companion/termux-x11-*-all.deb
+          ./shell-loader/build/outputs/companion/termux-x11-*-any.pkg.tar.xz
+
+  dependabot-merge:
+    name: "Dependabot merge"
+    needs: build
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # pull_request caps the token at read-only for forks, and Dependabot runs start read-only too.
+    # Unlike a fork, a Dependabot branch lives in this repository, so the permissions below do apply.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+    - name: Merge
+      run: |
+        if [[ "$PR_TITLE" =~ from\ v?([0-9]+)[^\ ]*\ to\ v?([0-9]+) && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]]; then
+          gh pr merge --rebase "$PR_URL"
+        fi
+      env:
+        PR_URL: ${{ github.event.pull_request.html_url }}
+        PR_TITLE: ${{ github.event.pull_request.title }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -6,9 +6,8 @@
     void resetIme();
 }
 
--keep class com.termux.x11.MainActivity {
-    public static com.termux.x11.MainActivity getInstance();
-    void clientConnectedStateChanged();
+-keep class com.termux.x11.LorieView$CriticalNativeProbe {
+    native <methods>;
 }
 
 -keep class com.termux.x11.CmdEntryPoint {
@@ -24,6 +23,10 @@
 -dontwarn android.content.IIntentReceiver$Stub
 -dontwarn android.content.IIntentSender
 -dontwarn android.content.pm.IPackageManager
+
+-keepclassmembers class com.termux.x11.** {
+    void performReceive(android.content.Intent, int, java.lang.String, android.os.Bundle, boolean, boolean, int);
+}
 
 # Keep Preference subclasses' onSetInitialValue for reflective calls
 -keepclassmembers class * extends android.preference.Preference {
